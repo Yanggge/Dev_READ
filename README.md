@@ -41,4 +41,67 @@
 - `<хеш>` означает идентификатор коммита из `git log`.
 
 ## Linux
+* linux:  
+apt-get install openssh 
+nano /etc/ssh/sshd_config; PermitRoot yes
+* laptop:  
+ssh-keygen -C "my-laptop"  
+ssh-copy-id root@192.168.2.125
+
+### NFTables
+* nano /etc/nftables.conf
+``` 
+table inet filter {
+	chain input {
+		type filter hook input priority filter; policy drop; //drop any
+		ct state established,related accept // accept established connect
+        iif "lo" accept
+		tcp dport 22 accept // accept ssh port
+        tcp dport {X, Y} accept
+	}
+```
+|  |  |
+|---|---|
+| `sudo nft -c -f /etc/nftables.conf`   | проверка, молчит = ошибок нет
+| `sudo nft -f /etc/nftables.conf`      | применить
+| `sudo nft list ruleset`               | посмотреть, что загрузилось
+| `sudo systemctl enable nftables`      |
+
+### Service
+`echo "hello" | sudo tee /srv/demo/index.html`  
+`nano /etc/systemd/system/demo-http.service`
+```
+[Unit]
+Description=Demo HTTP server
+
+[Service]
+# что запускать
+ExecStart=/usr/bin/python3 -m http.server 8000 --directory /srv/demo
+# не от root
+DynamicUser=yes
+# поднимать при падении, через 2 секунды
+Restart=always
+RestartSec=2
+# лимит памяти (это и есть cgroups)
+MemoryMax=100M
+
+[Install]
+# нужно для автозапуска
+WantedBy=multi-user.target
+```
+|  |  |
+|---|---|
+| `systemctl daemon-reload`             | перечитать файлы
+| `systemctl enable --now demo-http`    | запустить + автозапуск
+| `journalctl -u demo-http`             | логи по данному сервису
+| `htop`                                | процессы
+| `kill -9 X`                           | убить процес принудительно
+
+
+
+
+
+
+
+
 

@@ -40,6 +40,8 @@
 - `origin/main` означает версию ветки `main` на GitHub.
 - `<хеш>` означает идентификатор коммита из `git log`.
 
+
+
 ## Linux
 * linux:  
 apt-get install openssh 
@@ -47,6 +49,8 @@ nano /etc/ssh/sshd_config; PermitRoot yes
 * laptop:  
 ssh-keygen -C "my-laptop"  
 ssh-copy-id root@192.168.2.125
+
+
 
 ### NFTables
 * nano /etc/nftables.conf
@@ -67,21 +71,109 @@ table inet filter {
 | `sudo nft list ruleset`               | посмотреть, что загрузилось
 | `sudo systemctl enable nftables`      |
 
-### Service
-`echo "hello" | sudo tee /srv/demo/index.html`  
-`nano /etc/systemd/system/demo-http.service`
+
+
+### AI Application Note
+*три файла: код, разметка, бд*
+
+```
+"app.py"
+
+import os
+
+import psycopg2
+from flask import Flask, jsonify, request, send_from_directory
+
+app = Flask(__name__)
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB_URL = os.environ["DATABASE_URL"]
+
+
+def query(sql, params=()):
+    conn = psycopg2.connect(DB_URL)
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(sql, params)
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+@app.get("/")
+def index():
+    return send_from_directory(BASE, "index.html")
+
+
+@app.get("/api/notes")
+def list_notes():
+    rows = query("SELECT id, body FROM notes ORDER BY id DESC")
+    return jsonify([{"id": r[0], "body": r[1]} for r in rows])
+
+
+@app.post("/api/notes")
+def add_note():
+    data = request.get_json(silent=True) or {}
+    body = str(data.get("body", "")).strip()
+    if not body:
+        return jsonify(error="empty note"), 400
+    row = query("INSERT INTO notes (body) VALUES (%s) RETURNING id", (body,))[0]
+    return jsonify(id=row[0], body=body), 201
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+```
+
+``` inex.html code```
+
+```
+"note-bd.sql"
+
+CREATE TABLE IF NOT EXISTS notes (        -- создать таблицу notes, если её нет
+    id         SERIAL PRIMARY KEY,        -- номер, растёт сам, не повторяется
+    body       TEXT NOT NULL,             -- текст, пустым (NULL) быть не может
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()  -- время, ставится само
+);
+```
+#### DataBase
+
+|  |  |
+|---|---|
+| `sudo -u postgres psql -c "SELECT version();"`             | sudo -u postgres значит «выполнить от имени пользователя postgres», это администратор базы. psql это консоль базы. -c выполняет одну команду и выходит.
+| `sudo -u postgres psql -c "CREATE USER app WITH PASSWORD 'apppass';"`             | создать в базе пользователя app с паролем
+| `sudo -u postgres createdb -O app appdb`    | создаёт базу appdb, -O app назначает его хозяином
+| `psql "postgresql://app:apppass@127.0.0.1/appdb" -c "SELECT current_user;"`             | Зайти как app с паролем apppass на этот же сервер в базу appdb и спросить «кто я?».
+| `psql "postgresql://app:apppass@127.0.0.1/appdb" -f note-db.sql`                                | -f выполняет команды из файла note-db.sql
+| `export DATABASE_URL="postgresql://app:apppass@127.0.0.1/appdb"`                           | указать будь до бд
+
+В app.py у нас строка `DB_URL = os.environ["DATABASE_URL"]` которая берет базу из окружения. командой `export DATABASE_URL="postgresql://app:apppass@127.0.0.1/appdb"` мы его задаем
+
+
+| Резервирование |  |
+|---|---|
+| `pg_dump --clean --if-exists "postgresql://app:apppass@127.0.0.1/appdb" > backup.sql`             | сделать рез. копию базы данных
+| `psql "postgresql://app:apppass@127.0.0.1/appdb" -f backup.sql`    | восстановить БД
+
+`--clean --if-exists` нужно чтобы при восстановлении этой БД удалилась старая БД и не было дублирования ключей.
+
+#### Service
+`nano /etc/systemd/system/note.service`
 ```
 [Unit]
 Description=Demo HTTP server
+# чтобы запускался после сети и базы
+After=network.target postgresql.service
 
 [Service]
 # что запускать
-ExecStart=/usr/bin/python3 -m http.server 8000 --directory /srv/demo
+ExecStart=/usr/bin/python3 /opt/notes/app.py
+# путь до бд
+Environment=DATABASE_URL=postgresql://app:apppass@127.0.0.1/appdb
 # не от root
 DynamicUser=yes
-# поднимать при падении, через 2 секунды
+# поднимать при падении, через 5 секунд
 Restart=always
-RestartSec=2
+RestartSec=5
 # лимит памяти (это и есть cgroups)
 MemoryMax=100M
 
@@ -92,10 +184,15 @@ WantedBy=multi-user.target
 |  |  |
 |---|---|
 | `systemctl daemon-reload`             | перечитать файлы
-| `systemctl enable --now demo-http`    | запустить + автозапуск
-| `journalctl -u demo-http`             | логи по данному сервису
+| `systemctl enable --now note.service` | запустить + автозапуск
+| `journalctl -u note.service`          | логи по данному сервису
 | `htop`                                | процессы
 | `kill -9 X`                           | убить процес принудительно
+
+
+
+
+
 
 
 
